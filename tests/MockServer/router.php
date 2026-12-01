@@ -68,6 +68,11 @@ function validateAuth(string $body = ''): bool
         return false;
     }
     [$scheme, $token, $timestamp, $digest] = $parts;
+    $expectedToken = getenv('MONRI_MOCK_AUTHENTICITY_TOKEN');
+    if ($expectedToken !== false && $expectedToken !== '' && !hash_equals($expectedToken, $token)) {
+        jsonResponse(401, ['error' => 'Unknown authenticity token']);
+        return false;
+    }
     $target = $scheme === 'WP3-v2.1' ? $_SERVER['REQUEST_URI'] : '';
     if (!hash_equals(hash('sha512', mockMerchantKey() . $timestamp . $token . $target . $body), $digest)) {
         jsonResponse(401, ['error' => 'Invalid Authorization digest']);

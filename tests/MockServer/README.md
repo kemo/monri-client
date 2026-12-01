@@ -28,7 +28,8 @@ All 10 Monri API v2 endpoints:
 
 - **Stateful** — in-memory JSON state file persists across requests within a test run
 - **Auth validation** — checks the WP3-v2.1 digest (with the request-target) and the WP3-v2 digest (without it) with
-  `MONRI_MOCK_MERCHANT_KEY` (default `key`): a wrong digest gets 401, as on ipgtest
+  `MONRI_MOCK_MERCHANT_KEY` (default `key`): a wrong digest gets 401, as on ipgtest. With `MONRI_MOCK_AUTHENTICITY_TOKEN`
+  set, another authenticity token gets 401 too
 - **Payment sessions as on ipgtest (measured 2026-12-01)** — the `id` and the `client_secret` are one 40-hex value; an
   unpaid session answers the result status `action-required` with no `response_code`; only a paid session has
   `approved` with `0000`; an unknown session, or an unpaid one older than `MONRI_MOCK_SESSION_MINUTES` (default 15),
