@@ -38,7 +38,7 @@ final class Customers
     public function create(array $params): Customer
     {
         $path = '/v2/customers';
-        $body = json_encode($params, JSON_THROW_ON_ERROR);
+        $body = RequestBody::json($params);
 
         $response = $this->httpClient->post(
             $this->config->baseUrl() . $path,
@@ -69,7 +69,7 @@ final class Customers
     public function update(string $uuid, array $params): Customer
     {
         $path = '/v2/customers/' . rawurlencode($uuid);
-        $body = json_encode($params, JSON_THROW_ON_ERROR);
+        $body = RequestBody::json($params);
 
         $response = $this->httpClient->post(
             $this->config->baseUrl() . $path,

@@ -43,7 +43,7 @@ final class Payments
         $this->assertValidCreateParams($params);
 
         $path = '/v2/payment/new';
-        $body = json_encode($params, JSON_THROW_ON_ERROR);
+        $body = RequestBody::json($params);
 
         $response = $this->httpClient->post(
             $this->config->baseUrl() . $path,
@@ -64,7 +64,7 @@ final class Payments
     public function update(string $paymentId, array $params): Payment
     {
         $path = '/v2/payment/' . rawurlencode($paymentId) . '/update';
-        $body = json_encode($params, JSON_THROW_ON_ERROR);
+        $body = RequestBody::json($params);
 
         $response = $this->httpClient->post(
             $this->config->baseUrl() . $path,

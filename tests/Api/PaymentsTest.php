@@ -323,6 +323,16 @@ final class PaymentsTest extends TestCase
         $this->assertSame(1000, $result?->amount);
     }
 
+    public function testInvalidUtf8InTheParametersThrowsMonriException(): void
+    {
+        $httpClient = $this->createMock(HttpClientInterface::class);
+        $httpClient->expects($this->never())->method('post');
+
+        $this->expectException(MonriException::class);
+        $this->expectExceptionMessage('cannot be encoded as JSON');
+        (new Payments($this->config, $httpClient, $this->signer))->create(['order_info' => "Pjesma za \xE8ika"]);
+    }
+
     /** An answer of an unexpected shape throws MonriException, which callers catch, never a TypeError. */
     public function testAnAnswerOfAnotherShapeThrowsMonriException(): void
     {
