@@ -71,6 +71,37 @@ final class PsrHttpClientTest extends TestCase
         $this->assertSame(['x-request-id' => ['abc']], $result['headers']);
     }
 
+    public function testCallerHeadersReplaceTheDefaults(): void
+    {
+        $factory = new \GuzzleHttp\Psr7\HttpFactory();
+        $sent = [];
+        $client = new PsrHttpClient(new class ($sent) implements ClientInterface {
+            /** @param list<RequestInterface> $sent */
+            public function __construct(private array &$sent)
+            {
+            }
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                $this->sent[] = $request;
+
+                return new \GuzzleHttp\Psr7\Response(200, [], '<ok/>');
+            }
+        }, $factory, $factory);
+
+        $client->post('https://example.com/xml', '<x/>', [
+            'content-type' => 'application/xml',
+            'Accept' => 'application/xml',
+        ]);
+        $client->post('https://example.com/json', '{}');
+
+        $this->assertSame(['application/xml'], $sent[0]->getHeader('Content-Type'));
+        $this->assertSame(['application/xml'], $sent[0]->getHeader('Accept'));
+        $this->assertSame(['MonriClient/PHP 1.0'], $sent[0]->getHeader('User-Agent'));
+        $this->assertSame('<x/>', (string) $sent[0]->getBody());
+        $this->assertSame(['application/json'], $sent[1]->getHeader('Content-Type'));
+    }
+
     public function testGetPassesCustomHeaders(): void
     {
         $this->requestFactory->method('createRequest')->willReturn($this->request);

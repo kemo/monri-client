@@ -96,6 +96,23 @@ final class CurlHttpClientTest extends TestCase
         $this->assertSame('test-value', $decoded['x-custom'] ?? null);
     }
 
+    public function testCallerHeadersReplaceTheDefaultsOnTheWire(): void
+    {
+        $client = new CurlHttpClient();
+        $sent = json_decode($client->post($this->url('/echo-request-headers'), '<x/>', [
+            'content-type' => 'application/xml',
+            'Accept' => 'application/xml',
+        ])['body'], true);
+
+        $this->assertSame('application/xml', $sent['content-type'] ?? null);
+        $this->assertSame('application/xml', $sent['accept'] ?? null);
+        $this->assertSame('MonriClient/PHP 1.0', $sent['user-agent'] ?? null);
+
+        $json = json_decode($client->post($this->url('/echo-request-headers'), '{}')['body'], true);
+        $this->assertSame('application/json', $json['content-type'] ?? null);
+        $this->assertSame('application/json', $json['accept'] ?? null);
+    }
+
     public function testGetThrowsApiExceptionOnErrorStatus(): void
     {
         $client = new CurlHttpClient();

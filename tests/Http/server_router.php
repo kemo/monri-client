@@ -30,6 +30,13 @@ if ($uri === '/echo-headers') {
     return;
 }
 
+// Route: /echo-request-headers - every received header as the server got it, Content-Type included
+if ($uri === '/echo-request-headers') {
+    header('Content-Type: application/json');
+    echo json_encode(array_change_key_case(getallheaders(), CASE_LOWER));
+    return;
+}
+
 // Route: POST /echo-body — returns the request body as-is
 if ($uri === '/echo-body' && $method === 'POST') {
     header('Content-Type: application/json');

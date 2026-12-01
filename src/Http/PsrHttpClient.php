@@ -45,18 +45,13 @@ final class PsrHttpClient implements HttpClientInterface
      */
     private function request(string $method, string $url, ?string $body, array $headers): array
     {
-        $request = $this->requestFactory->createRequest($method, $url)
-            ->withHeader('Accept', 'application/json')
-            ->withHeader('User-Agent', 'MonriClient/PHP 1.0');
-
-        foreach ($headers as $name => $value) {
+        $request = $this->requestFactory->createRequest($method, $url);
+        foreach (RequestHeaders::merge($body !== null, $headers) as $name => $value) {
             $request = $request->withHeader($name, $value);
         }
 
         if ($body !== null) {
-            $request = $request
-                ->withHeader('Content-Type', 'application/json')
-                ->withBody($this->streamFactory->createStream($body));
+            $request = $request->withBody($this->streamFactory->createStream($body));
         }
 
         try {

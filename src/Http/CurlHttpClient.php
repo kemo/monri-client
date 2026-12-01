@@ -9,7 +9,6 @@ use Kemo\Monri\Exception\NetworkException;
 
 final class CurlHttpClient implements HttpClientInterface
 {
-    private const USER_AGENT = 'MonriClient/PHP 1.0';
     private const TIMEOUT = 30;
 
     /** @inheritDoc */
@@ -49,7 +48,6 @@ final class CurlHttpClient implements HttpClientInterface
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_USERAGENT => self::USER_AGENT,
             CURLOPT_TIMEOUT => self::TIMEOUT,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_FOLLOWLOCATION => false,
@@ -64,14 +62,12 @@ final class CurlHttpClient implements HttpClientInterface
             },
         ]);
 
-        $httpHeaders = ['Accept: application/json'];
-
         if ($body !== null) {
-            $httpHeaders[] = 'Content-Type: application/json';
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
 
-        foreach ($headers as $name => $value) {
+        $httpHeaders = [];
+        foreach (RequestHeaders::merge($body !== null, $headers) as $name => $value) {
             $httpHeaders[] = "{$name}: {$value}";
         }
 
