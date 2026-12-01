@@ -6,6 +6,8 @@ namespace Kemo\Monri\Tests;
 
 use Kemo\Monri\Config;
 use Kemo\Monri\Environment;
+use Kemo\Monri\Exception\MonriException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigTest extends TestCase
@@ -20,6 +22,23 @@ final class ConfigTest extends TestCase
     {
         $config = new Config('key', 'token', Environment::Production);
         $this->assertSame('https://ipg.monri.com', $config->baseUrl());
+    }
+
+    /** An empty key makes sha512(key + body) a digest that anybody can compute: a forged callback would pass. */
+    #[DataProvider('emptyCredentials')]
+    public function testEmptyCredentialsAreRefused(string $key, string $token, string $message): void
+    {
+        $this->expectException(MonriException::class);
+        $this->expectExceptionMessage($message);
+        new Config($key, $token);
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function emptyCredentials(): iterable
+    {
+        yield 'empty key' => ['', 'token', 'merchant key is empty'];
+        yield 'blank key' => [' ', 'token', 'merchant key is empty'];
+        yield 'empty token' => ['key', '', 'authenticity token is empty'];
     }
 
     public function testDigest(): void

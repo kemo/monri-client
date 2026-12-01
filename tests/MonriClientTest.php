@@ -112,6 +112,24 @@ final class MonriClientTest extends TestCase
         }
     }
 
+    public function testFromEnvRefusesAnUnknownEnvironment(): void
+    {
+        putenv('MONRI_MERCHANT_KEY=key');
+        putenv('MONRI_AUTHENTICITY_TOKEN=token');
+        putenv('MONRI_ENVIRONMENT=prod');
+
+        $this->expectException(MonriException::class);
+        $this->expectExceptionMessage("MONRI_ENVIRONMENT must be 'test' or 'production', not 'prod'");
+
+        try {
+            MonriClient::fromEnv();
+        } finally {
+            putenv('MONRI_MERCHANT_KEY');
+            putenv('MONRI_AUTHENTICITY_TOKEN');
+            putenv('MONRI_ENVIRONMENT');
+        }
+    }
+
     public function testFromEnvThrowsWhenMerchantKeyMissing(): void
     {
         putenv('MONRI_MERCHANT_KEY');

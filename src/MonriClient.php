@@ -59,7 +59,8 @@ final class MonriClient
         return new self(new Config(
             merchantKey: $key,
             authenticityToken: $token,
-            environment: Environment::from($env),
+            environment: Environment::tryFrom($env)
+                ?? throw new MonriException("MONRI_ENVIRONMENT must be 'test' or 'production', not '{$env}'"),
         ));
     }
 
