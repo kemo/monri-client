@@ -31,4 +31,17 @@ final class ApiException extends MonriException
             return [];
         }
     }
+
+    /**
+     * Monri answers 400 "invalid payment session" for a payment session it does not know, or one that expired
+     * before it was paid.
+     */
+    public function isInvalidPaymentSession(): bool
+    {
+        $message = $this->decodedBody()['message'] ?? null;
+
+        return $this->statusCode === 400
+            && \is_string($message)
+            && stripos($message, 'invalid payment session') !== false;
+    }
 }

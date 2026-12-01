@@ -80,17 +80,31 @@ $payment = $client->payments()->update('pay_123', ['amount' => 3000]);
 ### Check payment status
 
 ```php
-$status = $client->payments()->status('pay_123');
+use Kemo\Monri\Exception\ApiException;
 
-echo $status->status;        // 'approved' | 'invalid-request' | 'error'
-echo $status->paymentStatus; // e.g. 'completed'
+try {
+    $status = $client->payments()->status($payment->clientSecret);
+} catch (ApiException $e) {
+    if ($e->isInvalidPaymentSession()) {
+        // 400: Monri does not know the session, or it expired unpaid. Open a new one.
+    }
+    throw $e;
+}
 
-if ($status->result !== null) {
+echo $status->status;        // 'approved' means the request is valid, not that the buyer paid
+echo $status->paymentStatus; // e.g. 'payment_method_required' while the session waits for the card
+
+if ($status->result?->isApproved()) {
+    // Paid: result status 'approved' with response code '0000'.
     echo $status->result->amount;      // int, minor units
-    echo $status->result->currency;    // 'EUR'
+    echo $status->result->currency;    // 'BAM'
     echo $status->result->orderNumber;
 }
 ```
+
+The top-level `status` is `approved` for every valid request. Read `result->isApproved()` to know that the buyer paid:
+a session that waits for the card has the result status `action-required` and no response code (ipgtest, 2026-12-01).
+On ipgtest the payment `id` and the `client_secret` are the same value, and the status endpoint answers for both.
 
 ### Verify a webhook callback
 

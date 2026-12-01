@@ -272,6 +272,70 @@ final class PaymentsTest extends TestCase
         $this->assertSame('EUR', $result->result->currency);
     }
 
+    /** The shape ipgtest gave on 2026-12-01 for a session that waits for the card. */
+    public function testStatusOfAnUnpaidSessionIsNotApproved(): void
+    {
+        $httpClient = $this->createMock(HttpClientInterface::class);
+        $httpClient->method('get')->willReturn([
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'approved',
+                'payment_status' => 'payment_method_required',
+                'client_secret' => 'cs_secret',
+                'payment_result' => [
+                    'currency' => 'BAM',
+                    'amount' => 100,
+                    'order_number' => 'ORD-001',
+                    'created_at' => '2026-12-01T17:31:25+01:00',
+                    'status' => 'action-required',
+                    'transaction_type' => 'purchase',
+                    'payment_method' => null,
+                    'response_message' => 'Action required',
+                ],
+            ]),
+            'headers' => [],
+        ]);
+
+        $result = (new Payments($this->config, $httpClient, $this->signer))->status('cs_secret')->result;
+
+        $this->assertNotNull($result);
+        $this->assertNull($result->responseCode);
+        $this->assertFalse($result->isApproved());
+    }
+
+    public function testStatusIsApprovedOnlyWithResponseCode0000(): void
+    {
+        $status = fn (array $extra) => PaymentStatus::fromArray([
+            'status' => 'approved',
+            'payment_status' => 'executed',
+            'client_secret' => 'cs',
+            'payment_result' => $extra + [
+                'currency' => 'BAM',
+                'amount' => 100,
+                'order_number' => 'ORD-001',
+                'created_at' => '2026-12-01T17:31:25+01:00',
+                'status' => 'approved',
+                'transaction_type' => 'purchase',
+            ],
+        ])->result;
+
+        $this->assertTrue($status(['response_code' => '0000'])?->isApproved());
+        $this->assertSame('0000', $status(['response_code' => '0000'])?->responseCode);
+        $this->assertFalse($status([])?->isApproved());
+        $this->assertFalse($status(['response_code' => '0005'])?->isApproved());
+        $this->assertFalse($status(['status' => 'declined', 'response_code' => '0000'])?->isApproved());
+    }
+
+    public function testInvalidPaymentSession(): void
+    {
+        $invalid = fn (int $code, string $body) => (new ApiException($code, $body))->isInvalidPaymentSession();
+
+        $this->assertTrue($invalid(400, '{"status":"invalid-request","message":"invalid payment session"}'));
+        $this->assertFalse($invalid(400, '{"status":"invalid-request","message":"order_info required"}'));
+        $this->assertFalse($invalid(404, '{"message":"invalid payment session"}'));
+        $this->assertFalse($invalid(400, 'not json'));
+    }
+
     public function testStatusUsesUrlEncodedId(): void
     {
         $httpClient = $this->createMock(HttpClientInterface::class);

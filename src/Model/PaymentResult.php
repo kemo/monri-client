@@ -15,7 +15,17 @@ final class PaymentResult
         public readonly string $transactionType,
         public readonly ?string $paymentMethod = null,
         public readonly ?string $responseMessage = null,
+        public readonly ?string $responseCode = null,
     ) {
+    }
+
+    /**
+     * True only for a paid transaction: status "approved" with response code "0000". A session that waits for the
+     * card answers "action-required" and has no response code.
+     */
+    public function isApproved(): bool
+    {
+        return $this->status === 'approved' && $this->responseCode === '0000';
     }
 
     /** @param array<string, mixed> $data */
@@ -37,6 +47,7 @@ final class PaymentResult
         $paymentMethod = $data['payment_method'] ?? null;
         /** @var string|null $responseMessage */
         $responseMessage = $data['response_message'] ?? null;
+        $responseCode = $data['response_code'] ?? null;
 
         return new self(
             currency: $currency,
@@ -47,6 +58,7 @@ final class PaymentResult
             transactionType: $transactionType,
             paymentMethod: $paymentMethod,
             responseMessage: $responseMessage,
+            responseCode: \is_scalar($responseCode) ? (string) $responseCode : null,
         );
     }
 }
