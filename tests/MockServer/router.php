@@ -243,8 +243,8 @@ if ($method === 'GET' && preg_match('#^/v2/payment/([^/]+)/status$#', $uri, $m))
         'created_at' => $payment['created_at'],
         'status' => $payment['result_status'] ?? 'action-required',
         'transaction_type' => $payment['transaction_type'],
-        'payment_method' => $unpaid ? null : 'card',
-        'response_message' => $unpaid ? 'Action required' : $payment['result_status'],
+        'payment_method' => null,
+        'response_message' => $unpaid ? 'Action required' : $payment['response_message'],
     ];
     if (!$unpaid) {
         $result['response_code'] = $payment['response_code'];
@@ -286,8 +286,9 @@ if ($method === 'GET' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $m
     return;
 }
 
-// POST /v2/payment/{id}/mock-pay: approves (response code 0000) or declines (0005) the session, sends the signed
-// callback to callback_url_override, and sends the browser to success_url_override or cancel_url_override.
+// POST /v2/payment/{id}/mock-pay: approves (0000) or declines (4003, as a 3-D Secure Cancel on ipgtest) the session,
+// sends the signed callback to callback_url_override, and sends the browser to success_url_override or
+// cancel_url_override. ipgtest (2026-12-01) reports payment_status executed for both.
 if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $m)) {
     $paymentId = rawurldecode($m[1]);
     $state = loadState($stateFile);
@@ -303,8 +304,9 @@ if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $
 
     $approved = ($_POST['outcome'] ?? 'approved') === 'approved';
     $payment['result_status'] = $approved ? 'approved' : 'declined';
-    $payment['response_code'] = $approved ? '0000' : '0005';
-    $payment['payment_status'] = $approved ? 'executed' : 'declined';
+    $payment['response_code'] = $approved ? '0000' : '4003';
+    $payment['response_message'] = $approved ? 'transaction approved' : 'authentication failed';
+    $payment['payment_status'] = 'executed';
     $payment['callback_delivery'] = ($payment['callback_url'] ?? '') === '' ? null : sendCallback($payment['callback_url'], [
         'id' => random_int(1000, 99999),
         'acquirer' => 'mock bank',
@@ -313,7 +315,7 @@ if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $
         'currency' => $payment['currency'],
         'approval_code' => $approved ? (string) random_int(10000, 99999) : '',
         'response_code' => $payment['response_code'],
-        'response_message' => $payment['result_status'],
+        'response_message' => $payment['response_message'],
         'cc_type' => 'visa',
         'status' => $payment['result_status'],
         'transaction_type' => $payment['transaction_type'],

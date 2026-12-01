@@ -262,8 +262,10 @@ final class IntegrationTest extends TestCase
         [$status, , $headers] = $this->pay($payment->id, 'declined');
         $this->assertSame(303, $status);
         $this->assertContains('Location: https://shop.test/cancel', $headers);
-        $result = $this->client->payments()->status($payment->id)->result;
-        $this->assertSame('declined', $result?->status);
+        $declined = $this->client->payments()->status($payment->id);
+        $result = $declined->result;
+        $this->assertSame('executed', $declined->paymentStatus);
+        $this->assertSame(['declined', '4003', 'authentication failed'], [$result?->status, $result?->responseCode, $result?->responseMessage]);
         $this->assertFalse($result?->isApproved());
     }
 

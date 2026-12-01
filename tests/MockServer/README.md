@@ -12,7 +12,7 @@ All 10 Monri API v2 endpoints:
 | POST | `/v2/payment/{id}/update` | Update payment amount |
 | GET | `/v2/payment/{id}/status` | Get payment status + result (no Authorization, as on ipgtest) |
 | GET | `/v2/payment/{id}/mock-pay` | Mock only: the card step of Monri Components, a page with Pay and Decline |
-| POST | `/v2/payment/{id}/mock-pay` | Mock only: approve (0000) or decline (0005), send the signed callback, redirect |
+| POST | `/v2/payment/{id}/mock-pay` | Mock only: approve (0000) or decline (4003, as a 3-D Secure Cancel on ipgtest), send the signed callback, redirect |
 | POST | `/v2/customers` | Create customer |
 | GET | `/v2/customers` | List customers (paginated) |
 | GET | `/v2/customers/{uuid}` | Find customer by UUID |
