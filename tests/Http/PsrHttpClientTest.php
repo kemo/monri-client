@@ -102,6 +102,21 @@ final class PsrHttpClientTest extends TestCase
         $this->assertSame(['application/json'], $sent[1]->getHeader('Content-Type'));
     }
 
+    public function testResponseHeaderNamesAreLowercaseAsWithCurl(): void
+    {
+        $this->requestFactory->method('createRequest')->willReturn($this->request);
+        $headers = ['Content-Type' => ['application/json'], 'X-Request-Id' => ['a']];
+        $response = $this->mockSuccessResponse(400, '{}', $headers);
+        $this->psrClient->method('sendRequest')->willReturn($response);
+
+        try {
+            $this->client->get('https://example.com/api');
+            $this->fail('ApiException expected');
+        } catch (ApiException $e) {
+            $this->assertSame(['content-type' => ['application/json'], 'x-request-id' => ['a']], $e->responseHeaders);
+        }
+    }
+
     public function testGetPassesCustomHeaders(): void
     {
         $this->requestFactory->method('createRequest')->willReturn($this->request);

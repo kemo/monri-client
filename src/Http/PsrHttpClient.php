@@ -63,8 +63,12 @@ final class PsrHttpClient implements HttpClientInterface
         $statusCode = $response->getStatusCode();
         $responseBody = (string) $response->getBody();
 
-        /** @var array<string, list<string>> $responseHeaders */
-        $responseHeaders = $response->getHeaders();
+        // Lowercase names, as CurlHttpClient gives them.
+        $responseHeaders = [];
+        foreach ($response->getHeaders() as $name => $values) {
+            $key = strtolower((string) $name);
+            $responseHeaders[$key] = [...($responseHeaders[$key] ?? []), ...array_values(array_map('strval', $values))];
+        }
 
         if ($statusCode < 200 || $statusCode >= 300) {
             throw new ApiException($statusCode, $responseBody, $responseHeaders);
