@@ -25,11 +25,18 @@ final class ApiException extends MonriException
     public function decodedBody(): array
     {
         try {
-            /** @var array<string, mixed> */
-            return json_decode($this->responseBody, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($this->responseBody, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             return [];
         }
+
+        // A body such as "oops" or [1, 2] has no named fields.
+        if (!\is_array($decoded) || ($decoded !== [] && array_is_list($decoded))) {
+            return [];
+        }
+
+        /** @var array<string, mixed> $decoded */
+        return $decoded;
     }
 
     /**

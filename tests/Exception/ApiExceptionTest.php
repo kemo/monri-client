@@ -67,6 +67,15 @@ final class ApiExceptionTest extends TestCase
         $this->assertSame([], $exception->decodedBody());
     }
 
+    public function testDecodedBodyIsEmptyWhenTheJsonIsNotAnObject(): void
+    {
+        foreach (['"oops"', '42', 'null', '[1,2]'] as $body) {
+            $exception = new ApiException(400, $body);
+            $this->assertSame([], $exception->decodedBody(), $body);
+            $this->assertFalse($exception->isInvalidPaymentSession(), $body);
+        }
+    }
+
     public function testDefaultResponseHeaders(): void
     {
         $exception = new ApiException(404, 'not found');
