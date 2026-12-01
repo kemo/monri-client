@@ -64,16 +64,15 @@ final class RequestSignerTest extends TestCase
 
     public function testEmptyBodyAndNoBodyProduceSameDigest(): void
     {
-        $h1 = $this->signer->header('/v2/payment/123/status', '');
-        $h2 = $this->signer->header('/v2/payment/123/status');
+        $path = '/v2/payment/123/status';
+        foreach ([$this->signer->header($path, ''), $this->signer->header($path)] as $header) {
+            [$scheme, $token, $timestamp, $digest] = explode(' ', $header);
 
-        // Extract timestamps and digests; timestamps may differ by 1s in slow CI
-        $parts1 = explode(' ', $h1);
-        $parts2 = explode(' ', $h2);
-
-        // Same path, both have empty body — structure is identical
-        $this->assertSame($parts1[0], $parts2[0]); // WP3-v2.1
-        $this->assertSame($parts1[1], $parts2[1]); // authenticity_token
+            $this->assertSame(['WP3-v2.1', 'auth_token_456'], [$scheme, $token]);
+            // The digest of each header, over its own timestamp, covers the path and no body.
+            $expected = hash('sha512', 'merchant_key_123' . $timestamp . 'auth_token_456' . $path);
+            $this->assertSame($expected, $digest);
+        }
     }
 
     public function testDigestIsCorrectSha512(): void
