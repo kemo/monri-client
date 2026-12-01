@@ -265,7 +265,10 @@ final class IntegrationTest extends TestCase
         $declined = $this->client->payments()->status($payment->id);
         $result = $declined->result;
         $this->assertSame('executed', $declined->paymentStatus);
-        $this->assertSame(['declined', '4003', 'authentication failed'], [$result?->status, $result?->responseCode, $result?->responseMessage]);
+        $this->assertSame(
+            ['declined', '4003', 'authentication failed'],
+            [$result?->status, $result?->responseCode, $result?->responseMessage],
+        );
         $this->assertFalse($result?->isApproved());
     }
 

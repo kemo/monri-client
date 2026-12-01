@@ -31,6 +31,7 @@ final class CurlHttpClient implements HttpClientInterface
     }
 
     /**
+     * @param non-empty-string $method
      * @param string|null $body Pre-serialized body, sent verbatim
      * @param array<string, string> $headers
      * @return array{status: int, body: string, headers: array<string, list<string>>}
@@ -52,7 +53,7 @@ final class CurlHttpClient implements HttpClientInterface
             CURLOPT_TIMEOUT => self::TIMEOUT,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_HEADERFUNCTION => function ($ch, string $header) use (&$responseHeaders): int {
+            CURLOPT_HEADERFUNCTION => function (\CurlHandle $ch, string $header) use (&$responseHeaders): int {
                 $len = strlen($header);
                 $parts = explode(':', $header, 2);
                 if (count($parts) === 2) {
