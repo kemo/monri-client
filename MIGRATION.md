@@ -46,7 +46,7 @@ $client = MonriClient::fromEnv();
 
 The rapttor SDK used an undocumented OAuth2 flow (`POST /v2/oauth`) to obtain a bearer token before every API call, with no caching between PHP-FPM requests.
 
-This client uses the **documented `WP3-v2.1` digest scheme** — a per-request HMAC signature. No token fetching, no caching concerns, no undocumented endpoints.
+This client uses the **documented `WP3-v2.1` digest scheme**: a SHA-512 digest of the merchant key and the request, computed for each request (a plain hash, not an HMAC). No token fetching, no caching concerns, no undocumented endpoints.
 
 ```
 Authorization: WP3-v2.1 {authenticity_token} {timestamp} {SHA512(key+timestamp+token+path+body)}
@@ -227,5 +227,5 @@ try {
 | `Client::curlJson()` | Internal helper, not part of public API |
 | `Client::setMerchantKey()` etc. | Replaced by immutable `Config` |
 | `AccessTokensApi` | OAuth2 replaced by WP3-v2.1 digest auth |
-| `PaymentResult::getPaymentStatus()` | Static method that made HTTP calls from a model — removed |
+| `PaymentResult::getPaymentStatus()` | Static method that made HTTP calls from a model: removed |
 | Getter methods (`getId()`, `getStatus()`, etc.) | Replaced by public readonly properties |

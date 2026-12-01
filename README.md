@@ -43,13 +43,14 @@ $result->isApproved(); // true, otherwise ApiException is thrown
 
 ## Authentication
 
-All requests are signed using the documented `WP3-v2.1` digest scheme:
+The JSON requests (payments, customers) are signed with the documented `WP3-v2.1` digest scheme:
 
 ```
 Authorization: WP3-v2.1 {authenticity_token} {timestamp} {SHA512(key+timestamp+token+path+body)}
 ```
 
-This is handled automatically — no manual token management required.
+The XML transactions (capture, refund, void) carry `SHA1(key + order_number + amount + currency)` in the body instead,
+as the XML API of Monri asks. The client does both; there is no token to fetch or cache.
 
 ## Payments
 
@@ -66,7 +67,7 @@ $payment = $client->payments()->create([
 
 echo $payment->id;           // payment ID to pass to the frontend SDK
 echo $payment->clientSecret; // client secret for frontend SDK
-echo $payment->status;       // 'approved' | 'invalid-request' | 'error'
+echo $payment->status;       // 'approved'; a refused request throws ApiException instead
 ```
 
 Optional params: `scenario`, `customer_uuid`, `supported_payment_methods`, `success_url_override`, `cancel_url_override`, `callback_url_override`.
@@ -103,8 +104,13 @@ if ($status->result?->isApproved()) {
 ```
 
 The top-level `status` is `approved` for every valid request. Read `result->isApproved()` to know that the buyer paid:
-a session that waits for the card has the result status `action-required` and no response code (ipgtest, 2026-12-01).
-On ipgtest the payment `id` and the `client_secret` are the same value, and the status endpoint answers for both.
+a session that waits for the card has the result status `action-required` and no response code, and a refusal on the
+3-D Secure page gives `declined` with `4003` (ipgtest, 2026-12-01). On ipgtest the payment `id` and the
+`client_secret` are the same value, and the status endpoint answers for both.
+
+The status endpoint needs no authorization, so a session id is no proof of the order it came with. Before you mark an
+order paid, compare `result->orderNumber`, `result->amount` and `result->currency` with the order you stored when you
+created the session.
 
 ### Verify a webhook callback
 
@@ -119,6 +125,8 @@ $payload = $client->callbacks()->parse(
 );
 // throws AuthenticationException on bad signature, MonriException on bad JSON
 
+// isApproved() reads the status of the callback only. Treat the callback as a signal: confirm the payment with
+// payments()->status() and result->isApproved(), and match the order, as in "Check payment status".
 if ($payload->isApproved()) {
     echo $payload->orderNumber;
     echo $payload->amount;        // int, minor units
@@ -234,6 +242,8 @@ The default transport uses cURL. To use a PSR-18 client (e.g. Guzzle):
 ```php
 use Kemo\Monri\Http\PsrHttpClient;
 
+// PsrHttpClient sets no timeout: configure one on the PSR-18 client (Guzzle waits forever by default).
+// CurlHttpClient uses 10 s to connect and 30 s in all.
 $http = new PsrHttpClient($guzzle, $requestFactory, $streamFactory);
 
 $client = new MonriClient($config, $http);
