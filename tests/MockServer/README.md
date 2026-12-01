@@ -10,7 +10,9 @@ All 10 Monri API v2 endpoints:
 |--------|------|-------------|
 | POST | `/v2/payment/new` | Create payment |
 | POST | `/v2/payment/{id}/update` | Update payment amount |
-| GET | `/v2/payment/{id}/status` | Get payment status + result |
+| GET | `/v2/payment/{id}/status` | Get payment status + result (no Authorization, as on ipgtest) |
+| GET | `/v2/payment/{id}/mock-pay` | Mock only: the card step of Monri Components, a page with Pay and Decline |
+| POST | `/v2/payment/{id}/mock-pay` | Mock only: approve (0000) or decline (0005), send the signed callback, redirect |
 | POST | `/v2/customers` | Create customer |
 | GET | `/v2/customers` | List customers (paginated) |
 | GET | `/v2/customers/{uuid}` | Find customer by UUID |
@@ -25,7 +27,12 @@ All 10 Monri API v2 endpoints:
 ## Features
 
 - **Stateful** — in-memory JSON state file persists across requests within a test run
-- **Auth validation** — verifies WP3-v2.1 authorization header format
+- **Auth validation** — checks the WP3-v2.1 digest (with the request-target) and the WP3-v2 digest (without it) with
+  `MONRI_MOCK_MERCHANT_KEY` (default `key`): a wrong digest gets 401, as on ipgtest
+- **Payment sessions as on ipgtest (measured 2026-12-01)** — the `id` and the `client_secret` are one 40-hex value; an
+  unpaid session answers the result status `action-required` with no `response_code`; only a paid session has
+  `approved` with `0000`; an unknown session, or an unpaid one older than `MONRI_MOCK_SESSION_MINUTES` (default 15),
+  gets 400 `invalid payment session`
 - **Request validation** — returns 422 for missing required fields
 - **Pagination** — `limit` and `offset` query params on list endpoints
 - **Soft delete** — deleted customers excluded from list but retrievable by UUID

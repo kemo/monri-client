@@ -45,7 +45,7 @@ final class IntegrationTest extends TestCase
 
         // Create a client pointing at the mock server
         $config = new Config(
-            merchantKey: 'test_merchant_key',
+            merchantKey: 'key', // the mock checks digests with MONRI_MOCK_MERCHANT_KEY (default "key")
             authenticityToken: 'test_auth_token',
             environment: Environment::Test,
         );
@@ -69,8 +69,8 @@ final class IntegrationTest extends TestCase
         ]);
 
         $this->assertInstanceOf(Payment::class, $payment);
-        $this->assertStringStartsWith('pay_', $payment->id);
-        $this->assertStringStartsWith('cs_', $payment->clientSecret);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{40}$/', $payment->id);
+        $this->assertSame($payment->id, $payment->clientSecret, 'one value on ipgtest');
         $this->assertSame('approved', $payment->status);
     }
 
@@ -139,7 +139,7 @@ final class IntegrationTest extends TestCase
 
         $this->assertInstanceOf(PaymentStatus::class, $status);
         $this->assertSame('approved', $status->status);
-        $this->assertSame('created', $status->paymentStatus);
+        $this->assertSame('payment_method_required', $status->paymentStatus);
         $this->assertNotEmpty($status->clientSecret);
 
         // Verify payment result
@@ -148,16 +148,158 @@ final class IntegrationTest extends TestCase
         $this->assertSame(3000, $status->result->amount);
         $this->assertSame('ORD-STATUS', $status->result->orderNumber);
         $this->assertSame('purchase', $status->result->transactionType);
-        $this->assertSame('card', $status->result->paymentMethod);
-        $this->assertSame('approved', $status->result->responseMessage);
+        $this->assertSame('action-required', $status->result->status, 'the session waits for the card');
+        $this->assertNull($status->result->paymentMethod);
+        $this->assertSame('Action required', $status->result->responseMessage);
+        $this->assertNull($status->result->responseCode);
+        $this->assertFalse($status->result->isApproved());
     }
 
     public function testPaymentStatusNotFound(): void
     {
-        $this->expectException(ApiException::class);
-        $this->expectExceptionCode(404);
+        try {
+            $this->client->payments()->status(str_repeat('a', 40));
+            $this->fail('An unknown session must fail.');
+        } catch (ApiException $e) {
+            $this->assertSame(400, $e->statusCode);
+            $this->assertTrue($e->isInvalidPaymentSession());
+        }
+    }
 
-        $this->client->payments()->status('pay_nonexistent');
+    public function testPaymentStatusNeedsNoAuthorization(): void
+    {
+        $payment = $this->client->payments()->create([
+            'order_number' => 'ORD-NOAUTH',
+            'amount' => 100,
+            'currency' => 'BAM',
+            'order_info' => 'Status without a signature',
+        ]);
+
+        [$status] = $this->raw('GET', '/v2/payment/' . $payment->clientSecret . '/status');
+        $this->assertSame(200, $status);
+    }
+
+    public function testAWrongMerchantKeyGets401(): void
+    {
+        $forged = new MonriClient(
+            new Config('another key', 'test_auth_token', Environment::Test),
+            new MockBaseUrlClient(new CurlHttpClient(), self::serverBaseUrl()),
+        );
+
+        try {
+            $forged->payments()->create([
+                'order_number' => 'ORD-FORGED',
+                'amount' => 100,
+                'currency' => 'BAM',
+                'order_info' => 'Forged',
+            ]);
+            $this->fail('A wrong digest must fail.');
+        } catch (ApiException $e) {
+            $this->assertSame(401, $e->statusCode);
+        }
+    }
+
+    public function testTheWp3V2SchemeWithoutThePathIsAccepted(): void
+    {
+        $body = (string) json_encode([
+            'order_number' => 'ORD-V2',
+            'amount' => 100,
+            'currency' => 'BAM',
+            'order_info' => 'WP3-v2',
+        ]);
+        $timestamp = time();
+        $digest = hash('sha512', 'key' . $timestamp . 'token' . $body);
+        $auth = sprintf('WP3-v2 %s %d %s', 'token', $timestamp, $digest);
+
+        [$status] = $this->raw('POST', '/v2/payment/new', $body, $auth);
+        $this->assertSame(200, $status);
+    }
+
+    public function testMockPayApprovesTheSessionAndSendsTheSignedCallback(): void
+    {
+        $payment = $this->client->payments()->create([
+            'order_number' => 'ORD-PAY',
+            'amount' => 1369,
+            'currency' => 'BAM',
+            'order_info' => 'Components pay',
+            'success_url_override' => 'https://shop.test/ok',
+            'cancel_url_override' => 'https://shop.test/cancel',
+            'callback_url_override' => self::serverBaseUrl() . '/__callback-sink',
+        ]);
+
+        [$status, , $headers] = $this->raw('GET', '/v2/payment/' . $payment->id . '/mock-pay');
+        $this->assertSame(200, $status);
+        [$status, , $headers] = $this->pay($payment->id, 'approved');
+        $this->assertSame(303, $status);
+        $this->assertContains('Location: https://shop.test/ok', $headers);
+
+        $result = $this->client->payments()->status($payment->clientSecret)->result;
+        $this->assertNotNull($result);
+        $this->assertTrue($result->isApproved());
+        $this->assertSame('0000', $result->responseCode);
+
+        $state = json_decode((string) file_get_contents(self::serverBaseUrl() . '/__state'), true);
+        $received = $state['callbacks_received'] ?? [];
+        $this->assertCount(1, $received);
+        $callback = $this->client->callbacks()->parse($received[0]['body'], $received[0]['authorization']);
+        $this->assertSame('ORD-PAY', $callback->orderNumber);
+        $this->assertSame('0000', $callback->responseCode);
+
+        [$status] = $this->pay($payment->id, 'approved');
+        $this->assertSame(409, $status, 'a paid session is not paid twice');
+    }
+
+    public function testMockPayDecline(): void
+    {
+        $payment = $this->client->payments()->create([
+            'order_number' => 'ORD-DECLINE',
+            'amount' => 100,
+            'currency' => 'BAM',
+            'order_info' => 'Components decline',
+            'cancel_url_override' => 'https://shop.test/cancel',
+        ]);
+
+        [$status, , $headers] = $this->pay($payment->id, 'declined');
+        $this->assertSame(303, $status);
+        $this->assertContains('Location: https://shop.test/cancel', $headers);
+        $result = $this->client->payments()->status($payment->id)->result;
+        $this->assertSame('declined', $result?->status);
+        $this->assertFalse($result?->isApproved());
+    }
+
+    /** @return array{int, string, list<string>} */
+    private function pay(string $id, string $outcome): array
+    {
+        $path = '/v2/payment/' . $id . '/mock-pay';
+
+        return $this->raw('POST', $path, 'outcome=' . $outcome, null, 'application/x-www-form-urlencoded');
+    }
+
+    /** @return array{int, string, list<string>} */
+    private function raw(
+        string $method,
+        string $path,
+        string $body = '',
+        ?string $auth = null,
+        string $type = 'application/json',
+    ): array {
+        $headers = ['Content-Type: ' . $type];
+        if ($auth !== null) {
+            $headers[] = 'Authorization: ' . $auth;
+        }
+        $context = stream_context_create(['http' => [
+            'method' => $method,
+            'header' => implode("\r\n", $headers) . "\r\n",
+            'content' => $body,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ]]);
+        $response = (string) file_get_contents(self::serverBaseUrl() . $path, false, $context);
+        $responseHeaders = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : $http_response_header;
+
+        return [(int) explode(' ', $responseHeaders[0] ?? '0 0')[1], $response, $responseHeaders];
     }
 
     public function testPaymentStatusReflectsUpdate(): void

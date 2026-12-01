@@ -6,7 +6,8 @@
  * Usage: php -S 127.0.0.1:PORT tests/MockServer/router.php
  *
  * Simulates all Monri API v2 endpoints with in-memory state.
- * Validates WP3-v2.1 authorization headers and request bodies.
+ * Checks the WP3-v2.1 and WP3-v2 signatures with MONRI_MOCK_MERCHANT_KEY (default "key"), as ipgtest does (401).
+ * A payment session behaves as on ipgtest (2026-12-01): see "GET /v2/payment/{id}/status".
  */
 
 declare(strict_types=1);
@@ -49,20 +50,70 @@ function jsonResponse(int $status, mixed $data): void
     echo json_encode($data);
 }
 
-function validateAuth(): bool
+/**
+ * WP3-v2.1: sha512(key + timestamp + token + request-target + body). WP3-v2 (Monri Components docs): the same
+ * without the request-target. ipgtest accepts both and answers 401 for a wrong digest; it does not check the age of
+ * the timestamp.
+ */
+function validateAuth(string $body = ''): bool
 {
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-    // Verify it starts with WP3-v2.1 and has 3 parts after prefix
-    if (!str_starts_with($auth, 'WP3-v2.1 ')) {
+    if (!str_starts_with($auth, 'WP3-v2.1 ') && !str_starts_with($auth, 'WP3-v2 ')) {
         jsonResponse(401, ['error' => 'Missing or invalid Authorization header']);
         return false;
     }
     $parts = explode(' ', $auth);
     if (count($parts) !== 4) {
-        jsonResponse(401, ['error' => 'Malformed WP3-v2.1 header']);
+        jsonResponse(401, ['error' => 'Malformed WP3 Authorization header']);
+        return false;
+    }
+    [$scheme, $token, $timestamp, $digest] = $parts;
+    $target = $scheme === 'WP3-v2.1' ? $_SERVER['REQUEST_URI'] : '';
+    if (!hash_equals(hash('sha512', mockMerchantKey() . $timestamp . $token . $target . $body), $digest)) {
+        jsonResponse(401, ['error' => 'Invalid Authorization digest']);
         return false;
     }
     return true;
+}
+
+function invalidPaymentSession(): void
+{
+    jsonResponse(400, ['status' => 'invalid-request', 'message' => 'invalid payment session']);
+}
+
+/** Minutes an unpaid session lives (MONRI_MOCK_SESSION_MINUTES, default 15, as Doma saw on Monri). */
+function sessionMinutes(): int
+{
+    $minutes = getenv('MONRI_MOCK_SESSION_MINUTES');
+    return $minutes !== false && ctype_digit($minutes) ? (int) $minutes : 15;
+}
+
+/**
+ * Posts a WP3-callback signed with the mock merchant key, as Monri does after a payment.
+ *
+ * @param array<string, mixed> $payload
+ * @return array<string, mixed>
+ */
+function sendCallback(string $url, array $payload): array
+{
+    $body = json_encode($payload);
+    $digest = hash('sha512', mockMerchantKey() . $body);
+    $context = stream_context_create(['http' => [
+        'method' => 'POST',
+        'header' => "Content-Type: application/json\r\nAuthorization: WP3-callback {$digest}\r\n",
+        'content' => $body,
+        'timeout' => 5,
+        'ignore_errors' => true,
+    ]]);
+    $responseBody = @file_get_contents($url, false, $context);
+    $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? null);
+
+    return [
+        'url' => $url,
+        'request_body' => $body,
+        'response_status' => $headers[0] ?? 'no response',
+        'response_body' => $responseBody === false ? null : $responseBody,
+    ];
 }
 
 function uuid(): string
@@ -89,7 +140,7 @@ function now(): string
 
 // POST /v2/payment/new
 if ($method === 'POST' && $uri === '/v2/payment/new') {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -102,8 +153,9 @@ if ($method === 'POST' && $uri === '/v2/payment/new') {
     }
 
     $state = loadState($stateFile);
-    $id = 'pay_' . uuid();
-    $clientSecret = 'cs_' . bin2hex(random_bytes(16));
+    // On ipgtest the id and the client secret are one 40-character value.
+    $id = bin2hex(random_bytes(20));
+    $clientSecret = $id;
 
     $payment = [
         'id' => $id,
@@ -115,7 +167,13 @@ if ($method === 'POST' && $uri === '/v2/payment/new') {
         'order_info' => $params['order_info'] ?? '',
         'transaction_type' => $params['transaction_type'] ?? 'purchase',
         'created_at' => now(),
-        'payment_status' => 'created',
+        'created_ts' => time(),
+        'payment_status' => 'payment_method_required',
+        'result_status' => 'action-required',
+        'response_code' => null,
+        'success_url' => $params['success_url_override'] ?? '',
+        'cancel_url' => $params['cancel_url_override'] ?? '',
+        'callback_url' => $params['callback_url_override'] ?? '',
     ];
 
     $state['payments'][$id] = $payment;
@@ -131,7 +189,7 @@ if ($method === 'POST' && $uri === '/v2/payment/new') {
 
 // POST /v2/payment/{id}/update
 if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/update$#', $uri, $m)) {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -165,42 +223,119 @@ if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/update$#', $uri, $m)
 }
 
 // GET /v2/payment/{id}/status
+// As ipgtest: no Authorization needed (the client secret is the key), the top-level status is "approved" for any
+// known session, and only a paid session has a result status "approved" with response_code "0000". An unknown
+// session, or an unpaid one older than sessionMinutes(), gets 400 "invalid payment session".
 if ($method === 'GET' && preg_match('#^/v2/payment/([^/]+)/status$#', $uri, $m)) {
-    if (!validateAuth()) {
-        return;
-    }
-
     $paymentId = rawurldecode($m[1]);
     $state = loadState($stateFile);
-
-    if (!isset($state['payments'][$paymentId])) {
-        jsonResponse(404, ['error' => 'Payment not found']);
+    $payment = $state['payments'][$paymentId] ?? null;
+    $unpaid = $payment !== null && ($payment['result_status'] ?? 'action-required') === 'action-required';
+    if ($payment === null || ($unpaid && time() - ($payment['created_ts'] ?? time()) > sessionMinutes() * 60)) {
+        invalidPaymentSession();
         return;
     }
 
-    $payment = $state['payments'][$paymentId];
-
+    $result = [
+        'currency' => $payment['currency'],
+        'amount' => $payment['amount'],
+        'order_number' => $payment['order_number'],
+        'created_at' => $payment['created_at'],
+        'status' => $payment['result_status'] ?? 'action-required',
+        'transaction_type' => $payment['transaction_type'],
+        'payment_method' => $unpaid ? null : 'card',
+        'response_message' => $unpaid ? 'Action required' : $payment['result_status'],
+    ];
+    if (!$unpaid) {
+        $result['response_code'] = $payment['response_code'];
+    }
     jsonResponse(200, [
         'status' => $payment['status'],
-        'payment_status' => $payment['payment_status'],
+        'payment_status' => $payment['payment_status'] ?? 'payment_method_required',
         'client_secret' => $payment['client_secret'],
-        'payment_result' => [
-            'currency' => $payment['currency'],
-            'amount' => $payment['amount'],
-            'order_number' => $payment['order_number'],
-            'created_at' => $payment['created_at'],
-            'status' => $payment['status'],
-            'transaction_type' => $payment['transaction_type'],
-            'payment_method' => 'card',
-            'response_message' => 'approved',
-        ],
+        'payment_result' => $result,
     ]);
+    return;
+}
+
+// GET /v2/payment/{id}/mock-pay: the card step of Monri Components (components.js + confirmPayment) as a page with
+// Pay and Decline. Mock only: a test sends the browser here instead of mounting components.js.
+if ($method === 'GET' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $m)) {
+    $paymentId = rawurldecode($m[1]);
+    $payment = loadState($stateFile)['payments'][$paymentId] ?? null;
+    if ($payment === null) {
+        htmlResponse(404, '<h1>Unknown payment session</h1>');
+        return;
+    }
+    $action = htmlspecialchars('/v2/payment/' . rawurlencode($paymentId) . '/mock-pay', ENT_QUOTES);
+    $order = htmlspecialchars((string) $payment['order_number'], ENT_QUOTES);
+    $amount = number_format(((int) $payment['amount']) / 100, 2);
+    $currency = htmlspecialchars((string) $payment['currency'], ENT_QUOTES);
+    htmlResponse(200, <<<HTML
+        <!doctype html>
+        <html><head><meta charset="utf-8"><title>Mock Monri Components</title></head>
+        <body>
+        <h1>Mock Monri Components</h1>
+        <p>Order <strong>{$order}</strong>: {$amount} {$currency}</p>
+        <form method="post" action="{$action}">
+            <button type="submit" name="outcome" value="approved">Pay</button>
+            <button type="submit" name="outcome" value="declined">Decline</button>
+        </form>
+        </body></html>
+        HTML);
+    return;
+}
+
+// POST /v2/payment/{id}/mock-pay: approves (response code 0000) or declines (0005) the session, sends the signed
+// callback to callback_url_override, and sends the browser to success_url_override or cancel_url_override.
+if ($method === 'POST' && preg_match('#^/v2/payment/([^/]+)/mock-pay$#', $uri, $m)) {
+    $paymentId = rawurldecode($m[1]);
+    $state = loadState($stateFile);
+    $payment = $state['payments'][$paymentId] ?? null;
+    if ($payment === null) {
+        htmlResponse(404, '<h1>Unknown payment session</h1>');
+        return;
+    }
+    if (($payment['result_status'] ?? 'action-required') !== 'action-required') {
+        htmlResponse(409, '<h1>The payment session is already ' . htmlspecialchars($payment['result_status']) . '</h1>');
+        return;
+    }
+
+    $approved = ($_POST['outcome'] ?? 'approved') === 'approved';
+    $payment['result_status'] = $approved ? 'approved' : 'declined';
+    $payment['response_code'] = $approved ? '0000' : '0005';
+    $payment['payment_status'] = $approved ? 'executed' : 'declined';
+    $payment['callback_delivery'] = ($payment['callback_url'] ?? '') === '' ? null : sendCallback($payment['callback_url'], [
+        'id' => random_int(1000, 99999),
+        'acquirer' => 'mock bank',
+        'order_number' => $payment['order_number'],
+        'amount' => $payment['amount'],
+        'currency' => $payment['currency'],
+        'approval_code' => $approved ? (string) random_int(10000, 99999) : '',
+        'response_code' => $payment['response_code'],
+        'response_message' => $payment['result_status'],
+        'cc_type' => 'visa',
+        'status' => $payment['result_status'],
+        'transaction_type' => $payment['transaction_type'],
+        'created_at' => now(),
+    ]);
+    $state = loadState($stateFile); // the callback may have written to the state
+    $state['payments'][$paymentId] = $payment;
+    saveState($stateFile, $state);
+
+    $target = $approved ? ($payment['success_url'] ?? '') : ($payment['cancel_url'] ?? '');
+    if ($target === '') {
+        htmlResponse(200, '<h1>' . ($approved ? 'Approved' : 'Declined') . '</h1>');
+        return;
+    }
+    http_response_code(303);
+    header('Location: ' . $target);
     return;
 }
 
 // POST /v2/customers (create)
 if ($method === 'POST' && $uri === '/v2/customers') {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -241,7 +376,7 @@ if ($method === 'POST' && $uri === '/v2/customers') {
 
 // GET /v2/customers (list)
 if ($method === 'GET' && $uri === '/v2/customers') {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -262,7 +397,7 @@ if ($method === 'GET' && $uri === '/v2/customers') {
 
 // GET/POST/DELETE /v2/customers/{uuid}
 if (preg_match('#^/v2/customers/([^/]+)$#', $uri, $m)) {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -326,7 +461,7 @@ if (preg_match('#^/v2/customers/([^/]+)$#', $uri, $m)) {
 
 // GET /v2/merchants/customers/{merchantCustomerId}
 if ($method === 'GET' && preg_match('#^/v2/merchants/customers/([^/]+)$#', $uri, $m)) {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -346,7 +481,7 @@ if ($method === 'GET' && preg_match('#^/v2/merchants/customers/([^/]+)$#', $uri,
 
 // GET /v2/customers/{uuid}/payment-methods
 if ($method === 'GET' && preg_match('#^/v2/customers/([^/]+)/payment-methods$#', $uri, $m)) {
-    if (!validateAuth()) {
+    if (!validateAuth($body)) {
         return;
     }
 
@@ -502,41 +637,22 @@ if ($method === 'POST' && preg_match('#^/v2/form/([^/]+)/complete$#', $uri, $m))
     $txn['status'] = $approved ? 'approved' : 'declined';
     $txn['completed_at'] = now();
 
-    $callbackDelivery = null;
-    if ($txn['callback_url'] !== '') {
-        $payload = json_encode([
-            'id' => random_int(1000, 99999),
-            'acquirer' => 'mock bank',
-            'order_number' => $orderNumber,
-            'amount' => $txn['amount'],
-            'currency' => $txn['currency'],
-            'approval_code' => $approved ? (string) random_int(10000, 99999) : '',
-            'response_code' => $approved ? '0000' : '0005',
-            'cc_type' => 'visa',
-            'status' => $approved ? 'approved' : 'declined',
-            'transaction_type' => $txn['transaction_type'],
-            'created_at' => now(),
-        ]);
-        $digest = hash('sha512', mockMerchantKey() . $payload);
-
-        $context = stream_context_create(['http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\nAuthorization: WP3-callback {$digest}\r\n",
-            'content' => $payload,
-            'timeout' => 5,
-            'ignore_errors' => true,
-        ]]);
-        $responseBody = @file_get_contents($txn['callback_url'], false, $context);
-        $statusLine = $http_response_header[0] ?? 'no response';
-        $callbackDelivery = [
-            'url' => $txn['callback_url'],
-            'request_body' => $payload,
-            'response_status' => $statusLine,
-            'response_body' => $responseBody === false ? null : $responseBody,
-        ];
-    }
+    $callbackDelivery = $txn['callback_url'] === '' ? null : sendCallback($txn['callback_url'], [
+        'id' => random_int(1000, 99999),
+        'acquirer' => 'mock bank',
+        'order_number' => $orderNumber,
+        'amount' => $txn['amount'],
+        'currency' => $txn['currency'],
+        'approval_code' => $approved ? (string) random_int(10000, 99999) : '',
+        'response_code' => $approved ? '0000' : '0005',
+        'cc_type' => 'visa',
+        'status' => $approved ? 'approved' : 'declined',
+        'transaction_type' => $txn['transaction_type'],
+        'created_at' => now(),
+    ]);
 
     $txn['callback_delivery'] = $callbackDelivery;
+    $state = loadState($stateFile); // the callback may have written to the state
     $state['form_transactions'][$orderNumber] = $txn;
     saveState($stateFile, $state);
 
