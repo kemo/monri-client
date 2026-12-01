@@ -28,37 +28,22 @@ final class PaymentResult
         return $this->status === 'approved' && $this->responseCode === '0000';
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \Kemo\Monri\Exception\MonriException when a field is missing or of the wrong type
+     */
     public static function fromArray(array $data): self
     {
-        /** @var string $currency */
-        $currency = $data['currency'];
-        /** @var int $amount */
-        $amount = $data['amount'];
-        /** @var string $orderNumber */
-        $orderNumber = $data['order_number'];
-        /** @var string $createdAt */
-        $createdAt = $data['created_at'];
-        /** @var string $status */
-        $status = $data['status'];
-        /** @var string $transactionType */
-        $transactionType = $data['transaction_type'];
-        /** @var string|null $paymentMethod */
-        $paymentMethod = $data['payment_method'] ?? null;
-        /** @var string|null $responseMessage */
-        $responseMessage = $data['response_message'] ?? null;
-        $responseCode = $data['response_code'] ?? null;
-
         return new self(
-            currency: $currency,
-            amount: $amount,
-            orderNumber: $orderNumber,
-            createdAt: $createdAt,
-            status: $status,
-            transactionType: $transactionType,
-            paymentMethod: $paymentMethod,
-            responseMessage: $responseMessage,
-            responseCode: \is_scalar($responseCode) ? (string) $responseCode : null,
+            currency: Fields::string($data, 'currency', 'payment result'),
+            amount: Fields::int($data, 'amount', 'payment result'),
+            orderNumber: Fields::string($data, 'order_number', 'payment result'),
+            createdAt: Fields::string($data, 'created_at', 'payment result'),
+            status: Fields::string($data, 'status', 'payment result'),
+            transactionType: Fields::string($data, 'transaction_type', 'payment result'),
+            paymentMethod: Fields::optionalString($data, 'payment_method'),
+            responseMessage: Fields::optionalString($data, 'response_message'),
+            responseCode: Fields::optionalString($data, 'response_code'),
         );
     }
 }

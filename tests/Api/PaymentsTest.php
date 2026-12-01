@@ -303,6 +303,45 @@ final class PaymentsTest extends TestCase
         $this->assertFalse($result->isApproved());
     }
 
+    public function testAnAmountAsADigitStringIsRead(): void
+    {
+        $result = PaymentStatus::fromArray([
+            'status' => 'approved',
+            'payment_status' => 'executed',
+            'client_secret' => 'cs',
+            'payment_result' => [
+                'currency' => 'BAM',
+                'amount' => '1000',
+                'order_number' => 'ORD-001',
+                'created_at' => '2026-12-01T17:31:25+01:00',
+                'status' => 'approved',
+                'transaction_type' => 'purchase',
+                'response_code' => '0000',
+            ],
+        ])->result;
+
+        $this->assertSame(1000, $result?->amount);
+    }
+
+    /** An answer of an unexpected shape throws MonriException, which callers catch, never a TypeError. */
+    public function testAnAnswerOfAnotherShapeThrowsMonriException(): void
+    {
+        $httpClient = $this->createMock(HttpClientInterface::class);
+        $httpClient->method('get')->willReturn([
+            'status' => 200,
+            'body' => json_encode([
+                'status' => 'approved',
+                'client_secret' => 'cs',
+                'payment_result' => ['amount' => 'ten'],
+            ]),
+            'headers' => [],
+        ]);
+
+        $this->expectException(MonriException::class);
+        $this->expectExceptionMessage('payment_status');
+        (new Payments($this->config, $httpClient, $this->signer))->status('cs');
+    }
+
     public function testStatusIsApprovedOnlyWithResponseCode0000(): void
     {
         $status = fn (array $extra) => PaymentStatus::fromArray([

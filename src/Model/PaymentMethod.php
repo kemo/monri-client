@@ -20,39 +20,23 @@ final class PaymentMethod
     ) {
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \Kemo\Monri\Exception\MonriException when a field is missing or of the wrong type
+     */
     public static function fromArray(array $data): self
     {
-        /** @var string $id */
-        $id = $data['id'];
-        /** @var string $status */
-        $status = $data['status'];
-        /** @var string|null $maskedPan */
-        $maskedPan = $data['masked_pan'] ?? null;
-        /** @var string|null $expirationDate */
-        $expirationDate = $data['expiration_date'] ?? null;
-        /** @var string|null $keepUntil */
-        $keepUntil = $data['keep_until'] ?? null;
-        /** @var string|null $token */
-        $token = $data['token'] ?? null;
-        /** @var string|null $customerUuid */
-        $customerUuid = $data['customer_uuid'] ?? null;
-        /** @var string|null $createdAt */
-        $createdAt = $data['created_at'] ?? null;
-        /** @var string|null $updatedAt */
-        $updatedAt = $data['updated_at'] ?? null;
-
         return new self(
-            id: $id,
-            status: $status,
-            maskedPan: $maskedPan,
-            expirationDate: $expirationDate,
-            keepUntil: $keepUntil,
-            token: $token,
-            customerUuid: $customerUuid,
+            id: Fields::string($data, 'id', 'payment method'),
+            status: Fields::string($data, 'status', 'payment method'),
+            maskedPan: Fields::optionalString($data, 'masked_pan'),
+            expirationDate: Fields::optionalString($data, 'expiration_date'),
+            keepUntil: Fields::optionalString($data, 'keep_until'),
+            token: Fields::optionalString($data, 'token'),
+            customerUuid: Fields::optionalString($data, 'customer_uuid'),
             expired: !empty($data['expired']),
-            createdAt: $createdAt,
-            updatedAt: $updatedAt,
+            createdAt: Fields::optionalString($data, 'created_at'),
+            updatedAt: Fields::optionalString($data, 'updated_at'),
         );
     }
 }

@@ -27,56 +27,28 @@ final class Customer
     ) {
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \Kemo\Monri\Exception\MonriException when a field is missing or of the wrong type
+     */
     public static function fromArray(array $data): self
     {
-        /** @var string $uuid */
-        $uuid = $data['uuid'];
-        /** @var string|null $merchantCustomerId */
-        $merchantCustomerId = $data['merchant_customer_id'] ?? null;
-        /** @var string|null $email */
-        $email = $data['email'] ?? null;
-        /** @var string|null $name */
-        $name = $data['name'] ?? null;
-        /** @var string|null $phone */
-        $phone = $data['phone'] ?? null;
-        /** @var string $status */
-        $status = $data['status'];
-        /** @var string|null $description */
-        $description = $data['description'] ?? null;
-        /** @var string|null $city */
-        $city = $data['city'] ?? null;
-        /** @var string|null $country */
-        $country = $data['country'] ?? null;
-        /** @var string|null $zipCode */
-        $zipCode = $data['zip_code'] ?? null;
-        /** @var string|null $address */
-        $address = $data['address'] ?? null;
-        /** @var array<string, mixed>|null $metadata */
-        $metadata = $data['metadata'] ?? null;
-        /** @var string|null $createdAt */
-        $createdAt = $data['created_at'] ?? null;
-        /** @var string|null $updatedAt */
-        $updatedAt = $data['updated_at'] ?? null;
-        /** @var string|null $deletedAt */
-        $deletedAt = $data['deleted_at'] ?? null;
-
         return new self(
-            uuid: $uuid,
-            merchantCustomerId: $merchantCustomerId,
-            email: $email,
-            name: $name,
-            phone: $phone,
-            status: $status,
-            description: $description,
-            city: $city,
-            country: $country,
-            zipCode: $zipCode,
-            address: $address,
-            metadata: $metadata,
-            createdAt: $createdAt,
-            updatedAt: $updatedAt,
-            deletedAt: $deletedAt,
+            uuid: Fields::string($data, 'uuid', 'customer'),
+            merchantCustomerId: Fields::optionalString($data, 'merchant_customer_id'),
+            email: Fields::optionalString($data, 'email'),
+            name: Fields::optionalString($data, 'name'),
+            phone: Fields::optionalString($data, 'phone'),
+            status: Fields::string($data, 'status', 'customer'),
+            description: Fields::optionalString($data, 'description'),
+            city: Fields::optionalString($data, 'city'),
+            country: Fields::optionalString($data, 'country'),
+            zipCode: Fields::optionalString($data, 'zip_code'),
+            address: Fields::optionalString($data, 'address'),
+            metadata: Fields::optionalObject($data, 'metadata'),
+            createdAt: Fields::optionalString($data, 'created_at'),
+            updatedAt: Fields::optionalString($data, 'updated_at'),
+            deletedAt: Fields::optionalString($data, 'deleted_at'),
             deleted: !empty($data['deleted']),
         );
     }

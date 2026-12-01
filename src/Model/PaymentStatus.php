@@ -14,27 +14,19 @@ final class PaymentStatus
     ) {
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \Kemo\Monri\Exception\MonriException when a field is missing or of the wrong type
+     */
     public static function fromArray(array $data): self
     {
-        /** @var array<string, mixed>|null $paymentResult */
-        $paymentResult = $data['payment_result'] ?? null;
-        $result = is_array($paymentResult)
-            ? PaymentResult::fromArray($paymentResult)
-            : null;
-
-        /** @var string $status */
-        $status = $data['status'];
-        /** @var string $paymentStatus */
-        $paymentStatus = $data['payment_status'];
-        /** @var string $clientSecret */
-        $clientSecret = $data['client_secret'];
+        $result = Fields::optionalObject($data, 'payment_result');
 
         return new self(
-            status: $status,
-            paymentStatus: $paymentStatus,
-            clientSecret: $clientSecret,
-            result: $result,
+            status: Fields::string($data, 'status', 'payment status'),
+            paymentStatus: Fields::string($data, 'payment_status', 'payment status'),
+            clientSecret: Fields::string($data, 'client_secret', 'payment status'),
+            result: $result === null ? null : PaymentResult::fromArray($result),
         );
     }
 }

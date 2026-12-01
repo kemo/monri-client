@@ -13,20 +13,16 @@ final class Payment
     ) {
     }
 
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @throws \Kemo\Monri\Exception\MonriException when a field is missing or of the wrong type
+     */
     public static function fromArray(array $data): self
     {
-        /** @var string $id */
-        $id = $data['id'];
-        /** @var string $clientSecret */
-        $clientSecret = $data['client_secret'];
-        /** @var string $status */
-        $status = $data['status'];
-
         return new self(
-            id: $id,
-            clientSecret: $clientSecret,
-            status: $status,
+            id: Fields::string($data, 'id', 'payment'),
+            clientSecret: Fields::string($data, 'client_secret', 'payment'),
+            status: Fields::string($data, 'status', 'payment'),
         );
     }
 }
